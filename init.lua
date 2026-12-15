@@ -14,34 +14,30 @@ _G.IS_WINDOWS = vim.loop.os_uname().sysname:find "Windows" and true or false
 _G.XKB_SWITCH = vim.fn.executable "xkb-switch" == 1
 
 local plugins = {
-  {"AstroNvim/AstroNvim", version = "^6", import = "astronvim.plugins" },
+  {"AstroNvim/AstroNvim", version = "^7", import = "astronvim.plugins" },
   {"AstroNvim/astrocore",
     opts = { -- Configure core features of AstroNvim
-      ensure_installed = { "python", "markdown", "markdown_inline", "arduino", "cpp", "c" , "vim", "lua" },
-      highlight = true,
       treesitter = {
-        indent = false -- treesitter indentation feels a bit too wrong. especially with c\cpp
+        ensure_installed = { "python", "markdown", "markdown_inline", "arduino", "cpp", "c" , "vim", "lua" },
+        highlight = true,
+        indent    = false -- treesitter indentation feels a bit too wrong. especially with c\cpp
       },
       on_keys = {
-        auto_hlsearch = {
-          function(char)
-            if vim.fn.mode() == "n" and vim.fn.keytrans(char) == "<Esc>" then
-              vim.cmd ":noh" -- Disable search highlights when 'Esc' is pressed in normal-mode
-            end
-          end,
-      },},
+        auto_hlsearch = false
+      },
       features = {
         diagnostics = { -- diagnostic mode
           virtual_text   = true,
           virtual_lines  = false
         },
+        large_buf = {  -- set global limits for large files for disabling features like treesitter
+          size = 1024 * 256,
+          lines = 10000
+        },
         notifications    = true, -- enable notifications at start
         highlighturl     = true, -- highlight URLs at start
         autopairs        = true, -- enable autopairs at start
         cmp              = true, -- enable completion at start
-        size             = 1024 * 100, -- max file size (or false to disable check)
-        lines            = 10000, -- max number of lines (or false to disable check)
-        line_length      = 1000,
       },
       options = { -- vim options can be configured here
         opt = { -- vim.opt.<key>
@@ -198,11 +194,10 @@ local plugins = {
   {"chrisgrieser/nvim-various-textobjs"     },
   {"mcauley-penney/visual-whitespace.nvim"  , config = true},
   -- {"stevearc/vim-arduino"                   , lazy = false }, -- sudo pacman -S screen arduino-cli (and arduino?) | arduino-cli config init
-  {"godlygeek/tabular"                      , lazy = false }, -- ALIGN <leader>a | https://stackoverflow.com/questions/5436715/how-do-i-align-like-this-with-vims-tabular-plugin
-  {"svermeulen/vim-yoink"                   , lazy = false }, -- TERMUX https://github.com/GiorgosXou/our-neovim-setup/issues/2
+  -- {"godlygeek/tabular"                      , lazy = false }, -- ALIGN <leader>a | https://stackoverflow.com/questions/5436715/how-do-i-align-like-this-with-vims-tabular-plugin
+  -- {"svermeulen/vim-yoink"                   , lazy = false }, -- TERMUX https://github.com/GiorgosXou/our-neovim-setup/issues/2
   {"Shadowsith/vim-minify"                  , lazy = false }, -- TODO: It needs to be Checked 2023-03-24 06:29:23 PM
   {"m-pilia/vim-smarthome"                  , lazy = false },
-  {"mg979/vim-visual-multi"                 , lazy = false },
   {"hiphish/rainbow-delimiters.nvim"        , lazy = false },
   {"vim-scripts/ReplaceWithRegister"        , lazy = false, config = function() vim.keymap.set('n', '<Space>r', '<Plug>ReplaceWithRegisterOperator', { desc = "Replace with register"}) end},
   {'iamcco/markdown-preview.nvim'           ,               config = function() vim.fn["mkdp#util#install"]() end , ft = { "markdown" }},
@@ -571,6 +566,13 @@ local plugins = {
             desc = "Declaration of current symbol",
             cond = "textDocument/declaration",
           },
+          ["<Esc>"] = {
+            function()
+              vim.v.hlsearch = 0
+              vim.api.nvim_buf_clear_namespace(0, vim.api.nvim_create_namespace "nvim.multicursor", 0, -1) -- Clear multicorsor
+            end,
+            desc = "Clear multicursor and hlsearch",
+          },
           ["<Leader>uY"] = {
             function() require("astrolsp.toggles").buffer_semantic_tokens() end,
             desc = "Toggle LSP semantic highlight (buffer)",
@@ -589,67 +591,73 @@ local plugins = {
 
 
 
-local scroll_timer = nil -- Disable expensive features while scrolling (keyboard + mouse)
-local hl_timer     = nil -- Optimize horizontal movement (h/l)
+local scroll_timer = vim.uv.new_timer() -- Disable expensive features while scrolling (keyboard + mouse)
+local hl_timer     = vim.uv.new_timer() -- Optimize horizontal movement (h/l)
+local is_hl = true
+local is_scroll = true
 
 
 local function disable_expensive()
   -- vim.schedule(function() vim.cmd("NoMatchParen"   )           end)                 -- BUG: NoMatchParen DoMatchParen auto-close popup windows (shift+k)
+  --
+  is_scroll = false
   pcall       (function() require("snacks.words"   ).disable() end) -- Disable Snacks words
   pcall       (function() require("snacks.indent"  ).disable() end) -- Disable Snacks indent
   vim.opt.cursorcolumn = false -- Disable cursorcolumn
-  vim.cmd("set lazyredraw")
+  vim.opt.lazyredraw = true
 end
 
 
 local function enable_expensive()
   -- vim.schedule(function() vim.cmd("DoMatchParen"    )          end)
+  is_scroll = true
   pcall       (function() require("snacks.words"    ).enable() end) -- Disable Snacks words
   pcall       (function() require("snacks.indent"   ).enable() end) -- Re-enable Snacks indent 
   vim.opt.cursorcolumn = true -- Restore cursorcolumn
-  vim.cmd("set nolazyredraw")
+  vim.opt.lazyredraw = false
 end
 
 
 local function throttled_disable()
-  disable_expensive()
-  -- Reset timer
-  if scroll_timer then
-    scroll_timer:stop ()
-    scroll_timer:close()
+
+  if is_scroll then
+    disable_expensive()
   end
   -- re-enable after 300ms of no scrolling
-  scroll_timer = vim.loop.new_timer()
-  scroll_timer:start(300, 0, vim.schedule_wrap(enable_expensive))
+  scroll_timer:stop()
+  scroll_timer:start(300, 0, vim.schedule_wrap(function()
+    enable_expensive()
+  end))
 end
 
 
 local function disable_hl_expensive()
   -- vim.schedule(function() vim.cmd("NoMatchParen") end)
   -- vim.opt.cursorcolumn = false -- Disable cursorcolumn
-  vim.cmd("set lazyredraw")
+  is_hl = false
+  vim.opt.lazyredraw = true
 end
 
 
 local function enable_hl_expensive()
   -- vim.schedule(function() vim.cmd("DoMatchParen") end)
   -- vim.opt.cursorcolumn = true -- Restore cursorcolumn
-  vim.cmd("set nolazyredraw")
+  is_hl = true
+  vim.opt.lazyredraw = false
 end
 
 
 local function throttled_hl()
-  disable_hl_expensive()
-  -- Reset timer if already running
-  if hl_timer then
-    hl_timer:stop ()
-    hl_timer:close()
+  if is_hl then
+    disable_hl_expensive()
   end
-  -- Re-enable after 300ms of no horizontal movement
-  hl_timer = vim.loop.new_timer()
-  hl_timer:start(300, 0, vim.schedule_wrap(enable_hl_expensive))
-end
 
+  hl_timer:stop()
+  hl_timer:start(300, 0, vim.schedule_wrap(function()
+    enable_hl_expensive()
+  end))
+
+end
 
 
 -- This function is run last and is a good place to configuring
@@ -724,10 +732,10 @@ local polish = function()
 
   -- mset('n', '<Tab>'     ,function() require("astronvim.utils.buffer").nav_to(vim.v.count +  1) end, { desc ="Go to Buffer" }) -- TODO: Messes up with CTRL+I
 
-  mset('n', '<Leader>j' , ':call vm#commands#add_cursor_down(0,1)<CR>'      , { desc = 'Add cursor down'})
-  mset('n', '<Leader>k' , ':call vm#commands#add_cursor_up(0,1)<CR>'        , { desc = 'Add cursor down'})
-  mset('i', '<C-A-up>'  , '<ESC>:call vm#commands#add_cursor_up(0,1)<CR>'   )
-  mset('i', '<C-A-down>', '<ESC>:call vm#commands#add_cursor_down(0,1)<CR>' )
+  -- mset('n', '<Leader>j' , ':call vm#commands#add_cursor_down(0,1)<CR>'      , { desc = 'Add cursor down'})
+  -- mset('n', '<Leader>k' , ':call vm#commands#add_cursor_up(0,1)<CR>'        , { desc = 'Add cursor down'})
+  -- mset('i', '<C-A-up>'  , '<ESC>:call vm#commands#add_cursor_up(0,1)<CR>'   )
+  -- mset('i', '<C-A-down>', '<ESC>:call vm#commands#add_cursor_down(0,1)<CR>' )
 
   api.nvim_command('set cursorcolumn')
 
@@ -735,8 +743,8 @@ local polish = function()
   api.nvim_command("nnoremap <expr> k v:count ? (v:count > 1 ? \"m'\" . v:count : '') . 'k' : 'gk'")
 
   -- api.nvim_command("let g:yoinkAutoFormatPaste='1'") -- Indent on paste
-  api.nvim_command("map <expr> p yoink#canSwap() ? '<plug>(YoinkPostPasteSwapBack)'    : '<plug>(YoinkPaste_p)'")
-  api.nvim_command("map <expr> P yoink#canSwap() ? '<plug>(YoinkPostPasteSwapForward)' : '<plug>(YoinkPaste_P)'")
+  -- api.nvim_command("map <expr> p yoink#canSwap() ? '<plug>(YoinkPostPasteSwapBack)'    : '<plug>(YoinkPaste_p)'")
+  -- api.nvim_command("map <expr> P yoink#canSwap() ? '<plug>(YoinkPostPasteSwapForward)' : '<plug>(YoinkPaste_P)'")
   api.nvim_command('xmap p <plug>(SubversiveSubstitute)')
   api.nvim_command('xmap P <plug>(SubversiveSubstitute)')
   --Tabularize /(.*)
@@ -850,6 +858,7 @@ local polish = function()
     -- Horizontal movement hook
     if hl_keys[typed] then
       throttled_hl()
+      return
     end
 
     -- Only track "real scroll intent"
