@@ -573,6 +573,7 @@ local plugins = {
             end,
             desc = "Clear multicursor and hlsearch",
           },
+          ["<leader>um"] = {"<cmd>RenderMarkdown toggle<CR>", desc = "Toggle Markdown rendering" },
           ["<Leader>uY"] = {
             function() require("astrolsp.toggles").buffer_semantic_tokens() end,
             desc = "Toggle LSP semantic highlight (buffer)",
