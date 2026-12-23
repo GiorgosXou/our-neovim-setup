@@ -49,11 +49,6 @@ local plugins = {
           relativenumber = true    , -- sets vim.opt.relativenumber
         },
         g = {
-          VM_maps = {
-            ['Find Under']      = '<C-n>'  ,
-            ["Add Cursor Down"] = '<C-A-j>',
-            ["Add Cursor Up"]   = '<C-A-k>',
-          },
           SetUsLayout = function()
             _G.KLANG = string.sub(vim.api.nvim_call_function('system', {'xkb-switch'}),1,-2)
             vim.api.nvim_command('silent !xkb-switch -s us') -- yay -S xkb-switch
