@@ -685,6 +685,8 @@ local polish = function()
   mset('n', '<Leader>I' , 'a<C-R>=strftime("__%Y%m%d%I%M%S%p")<CR><Esc>'    , { desc = 'print time'} )
   mset('n', '";', '"_')
 
+  mset('n', '<c-n>'     , 'viwsQnq=', { remap = true})
+
   mset('i', '<C-S>'     , '<C-o>:w<cr>'         )
   mset('i', '<C-Q>'     , '<C-o>:q!<cr>'        )
   mset('v', '<A-k>'     , ":m '<-2<CR>gv=gv"    , opts)
